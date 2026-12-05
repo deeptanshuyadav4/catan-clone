@@ -82,8 +82,14 @@ function playersPayload(room) {
     .filter(c => Object.values(room.players).some(p => p.color === c))
     .map(c => {
       const p = Object.values(room.players).find(pl => pl.color === c);
-      return { color: c, connected: p.connected };
+      return { color: c, connected: p.connected, name: p.name || '' };
     });
+}
+
+// Letters and vowel signs (any language, e.g. Hindi), digits, spaces and . _ ' - only,
+// so a name can never carry HTML
+function cleanName(raw) {
+  return String(raw || '').replace(/[^\p{L}\p{M}\p{N} _.'-]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 16);
 }
 
 function broadcast(roomCode) {
@@ -452,12 +458,13 @@ io.on('connection', (socket) => {
 
   // Puts this socket in the given seat. If the seat was open in another tab,
   // that tab is told and dropped, so one seat never has two sockets.
-  function takeSeat(code, token, player, isRejoin) {
+  function takeSeat(code, token, player, isRejoin, name) {
     const room    = rooms[code];
     const old     = player.socketId && player.socketId !== socket.id && io.sockets.sockets.get(player.socketId);
     const wasAway = !player.connected;
     player.socketId  = socket.id;
     player.connected = true;
+    if (cleanName(name)) player.name = cleanName(name);
     if (old) {
       old.emit('session_moved');
       old.roomCode = null;
@@ -501,7 +508,7 @@ io.on('connection', (socket) => {
     };
     info.counters.roomsCreated++;
     info.track(`Room ${code} created`);
-    takeSeat(code, token, rooms[code].players[token], false);
+    takeSeat(code, token, rooms[code].players[token], false, payload.name);
   });
 
   socket.on('join_room', (payload = {}) => {
@@ -515,7 +522,7 @@ io.on('connection', (socket) => {
 
     // Same tab coming back (refresh, lost connection): give the seat back
     const mine = room.players[token];
-    if (mine) return takeSeat(code, token, mine, room.started);
+    if (mine) return takeSeat(code, token, mine, room.started, payload.name);
 
     if (room.started) {
       // Lost their key (closed the tab): let them pick an empty seat
@@ -525,16 +532,16 @@ io.on('connection', (socket) => {
         const [oldToken, player] = wanted;
         delete room.players[oldToken];
         room.players[token] = player;
-        return takeSeat(code, token, player, true);
+        return takeSeat(code, token, player, true, payload.name);
       }
-      if (free.length) return socket.emit('seat_choice', { roomCode: code, seats: free.map(([, p]) => p.color) });
+      if (free.length) return socket.emit('seat_choice', { roomCode: code, seats: free.map(([, p]) => p.color), names: Object.fromEntries(free.map(([, p]) => [p.color, p.name || ''])) });
       return socket.emit('room_error', { reason: 'Game already in progress' });
     }
 
     const color = nextColor(room);
     if (!color) return socket.emit('room_error', { reason: 'Room is full (4 players max)' });
     room.players[token] = { color, connected: true, socketId: socket.id };
-    takeSeat(code, token, room.players[token], false);
+    takeSeat(code, token, room.players[token], false, payload.name);
   });
 
   socket.on('start_game', (payload = {}) => {

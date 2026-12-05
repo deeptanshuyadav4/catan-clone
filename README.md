@@ -26,6 +26,7 @@ On the big maps you can zoom with the mouse wheel (or the + and − buttons) and
 ## What works
 
 - Rooms for 2 to 4 players with a 4-letter join code, or an invite link (`?room=ABCD`) that joins in one tap
+- Type your name in the lobby; it shows in the log, chat and player list
 - Refreshing or losing connection puts you back in your seat. If you closed the tab, opening the link again lets you take your seat back
 - Six maps, plus a "balanced" option that keeps 6s and 8s apart
 - Opening placement in snake order, with starting resources from your second settlement

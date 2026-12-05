@@ -1168,6 +1168,18 @@
       text-transform: uppercase;
     }
     #room-code-input::placeholder { letter-spacing: 1px; text-transform: none; color: rgba(255,255,255,0.35); }
+    #player-name-input {
+      width: 100%;
+      margin-bottom: 10px;
+      background: rgba(255, 255, 255, 0.1);
+      border: 1px solid rgba(255, 255, 255, 0.28);
+      border-radius: 7px;
+      padding: 9px 12px;
+      color: white;
+      font: inherit;
+      font-size: 1rem;
+    }
+    #player-name-input::placeholder { color: rgba(255,255,255,0.35); }
     #room-code-input:focus { outline: none; border-color: rgba(255,255,255,0.55); }
 
     #join-submit-btn {
@@ -1274,6 +1286,7 @@
   <div id="lobby-overlay">
     <div id="lobby-card">
       <div id="lobby-title">Catan Clone</div>
+      <input id="player-name-input" type="text" maxlength="16" placeholder="Your name" autocomplete="nickname">
       <button class="lobby-btn" id="create-room-btn">Create Room</button>
       <div id="lobby-divider">— or join existing —</div>
       <div id="join-row">
@@ -1559,6 +1572,8 @@
 
       // ----- Small UI builders -----
       const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+      let namesByColor = {};   // colour -> the name that player typed (from the player list)
+      const nameOf = c => namesByColor[c] || cap(c);
 
       function cardEl(type, extraClass = '', badge = null) {
         const c = document.createElement('span');
@@ -1620,6 +1635,15 @@
         return t;
       })();
 
+      // Your name, remembered on this device
+      const nameInput = document.getElementById('player-name-input');
+      try { nameInput.value = localStorage.getItem('playerName') || ''; } catch (e) {}
+      function myName() {
+        const n = nameInput.value.trim().slice(0, 16);
+        try { localStorage.setItem('playerName', n); } catch (e) {}
+        return n;
+      }
+
       // Room to join as soon as we're connected: from an invite link (?room=ABCD),
       // or the room we're already in after a refresh or a dropped connection.
       const linkRoom = (new URLSearchParams(location.search).get('room') || '').toUpperCase().replace(/[^A-Z]/g, '');
@@ -1642,7 +1666,7 @@
         for (const p of players) {
           const row  = document.createElement('div');
           row.className = 'lobby-player-row';
-          const name = p.color.charAt(0).toUpperCase() + p.color.slice(1);
+          const name = p.name || cap(p.color);
           const disc = p.connected ? '' : ' (disconnected)';
           row.innerHTML = `
             <span class="lobby-player-dot" style="background:${PLAYER_COLORS[p.color]}"></span>
@@ -1660,6 +1684,7 @@
         if (mapSelect) mapSelect.disabled = !isHost;
 
         onlineByColor = Object.fromEntries(players.map(p => [p.color, p.connected]));
+        namesByColor  = Object.fromEntries(players.filter(p => p.name).map(p => [p.color, p.name]));
         if (board) { updatePlayerPanels(); updateTurnUI(); }
       }
 
@@ -1686,7 +1711,8 @@
         const mcLabel = document.getElementById('my-color-label');
         if (rcLabel) { rcLabel.textContent = `Room ${rc}`; rcLabel.style.display = ''; }
         if (mcLabel) {
-          const name = myColor.charAt(0).toUpperCase() + myColor.slice(1);
+          const me   = players.find(p => p.color === myColor);
+          const name = (me && me.name) || cap(myColor);
           mcLabel.textContent = `· you are ${name}`;
           mcLabel.style.color = PLAYER_INK[myColor];
           mcLabel.style.display = '';
@@ -1729,15 +1755,15 @@
       });
 
       // Game already started and we have no seat: offer the seats of players who left
-      socket.on('seat_choice', ({ roomCode: rc, seats }) => {
+      socket.on('seat_choice', ({ roomCode: rc, seats, names }) => {
         const box = document.getElementById('seat-choice-buttons');
         box.innerHTML = '';
         for (const color of seats) {
           const btn = document.createElement('button');
           btn.className = 'seat-btn';
-          btn.innerHTML = `<span class="seat-dot" style="background:${PLAYER_COLORS[color]}"></span>${cap(color)}`;
+          btn.innerHTML = `<span class="seat-dot" style="background:${PLAYER_COLORS[color]}"></span>${(names && names[color]) || cap(color)}`;
           btn.addEventListener('click', () =>
-            socket.emit('join_room', { roomCode: rc, token: seatToken, takeSeat: color }));
+            socket.emit('join_room', { roomCode: rc, token: seatToken, takeSeat: color, name: myName() }));
           box.appendChild(btn);
         }
         document.getElementById('seat-choice').style.display = 'block';
@@ -1776,7 +1802,7 @@
       // ----- Lobby button handlers -----
       document.getElementById('create-room-btn').addEventListener('click', () => {
         setLobbyError('');
-        socket.emit('create_room', { token: seatToken });
+        socket.emit('create_room', { token: seatToken, name: myName() });
       });
 
       document.getElementById('join-submit-btn').addEventListener('click', () => {
@@ -1785,7 +1811,7 @@
         if (code.length !== 4) { setLobbyError('Enter a 4-letter room code'); return; }
         setLobbyError('');
         if (!roomCode) wantRoom = code;
-        socket.emit('join_room', { roomCode: code, token: seatToken });
+        socket.emit('join_room', { roomCode: code, token: seatToken, name: myName() });
       });
 
       document.getElementById('copy-link-btn').addEventListener('click', e => {
@@ -1812,7 +1838,7 @@
       function joinWantedRoom() {
         if (!wantRoom) return;
         if (!roomCode) setLobbyError(`Joining room ${wantRoom}…`, true);
-        socket.emit('join_room', { roomCode: wantRoom, token: seatToken });
+        socket.emit('join_room', { roomCode: wantRoom, token: seatToken, name: myName() });
       }
       if (linkRoom.length === 4) document.getElementById('room-code-input').value = linkRoom;
       socket.on('connect', joinWantedRoom);
@@ -1850,7 +1876,7 @@
         const stats = board.gameState.stats || {};
         const time  = stats.endedAt && stats.startedAt ? formatDuration(stats.endedAt - stats.startedAt) : '--:--';
 
-        document.getElementById('winner-title').textContent = `${cap(playerId)} wins with ${Board.calculateVP(board, playerId)} points!`;
+        document.getElementById('winner-title').textContent = `${nameOf(playerId)} wins with ${Board.calculateVP(board, playerId)} points!`;
         document.getElementById('winner-title').style.color = color;
         // turns counts finished turns; the winning turn never finishes, so add it
         document.getElementById('winner-vp').textContent    = `Time: ${time} - Turns: ${(stats.turns || 0) + 1}`;
@@ -1882,7 +1908,7 @@
             const gained = Object.values(stats.gained[p] || {}).reduce((s, n) => s + n, 0);
             const tr = document.createElement('tr');
             if (p === board.gameState.winner) tr.className = 'winner';
-            tr.innerHTML = `<td class="name-cell"><span class="avatar"></span>${cap(p)}</td>
+            tr.innerHTML = `<td class="name-cell"><span class="avatar"></span>${nameOf(p)}</td>
               <td>${Board.calculateVP(board, p)}</td>
               <td>${count(board.pieces.settlements, p)}</td>
               <td>${count(board.pieces.cities, p)}</td>
@@ -1913,7 +1939,7 @@
           for (const p of order) {
             const g = stats.gained[p] || {};
             const tr = document.createElement('tr');
-            tr.innerHTML = `<td class="name-cell"><span class="avatar"></span>${cap(p)}</td>` +
+            tr.innerHTML = `<td class="name-cell"><span class="avatar"></span>${nameOf(p)}</td>` +
               RESOURCES.map(r => `<td>${g[r] || 0}</td>`).join('') +
               `<td>${RESOURCES.reduce((s, r) => s + (g[r] || 0), 0)}</td>`;
             paintAvatar(tr.querySelector('.avatar'), p);
@@ -2018,7 +2044,7 @@
             : `Opening — ${active}: place road`;
           bannerText.textContent = isMyTurn
             ? (gs.openingStep === 'settlement' ? 'Place Settlement' : 'Place Road')
-            : `${cap(active)} is placing a ${gs.openingStep}`;
+            : `${nameOf(active)} is placing a ${gs.openingStep}`;
         } else {
           rollBtn.style.display      = '';
           openingLabel.style.display = 'none';
@@ -2037,10 +2063,10 @@
           document.getElementById('bank-panel').classList.toggle('disabled', tradeBtn.disabled);
 
           const myDiscard = gs.pendingDiscards && gs.pendingDiscards[myColor];
-          if (gs.gameEnded)               bannerText.textContent = `${cap(gs.winner)} won!`;
+          if (gs.gameEnded)               bannerText.textContent = `${nameOf(gs.winner)} won!`;
           else if (turnPhase === 'discard') bannerText.textContent = myDiscard ? `Discard ${myDiscard} cards` : 'Waiting for discards';
-          else if (!isMyTurn && onlineByColor[active] === false) bannerText.textContent = `Waiting for ${cap(active)} to reconnect`;
-          else if (!isMyTurn)             bannerText.textContent = `${cap(active)}'s Turn`;
+          else if (!isMyTurn && onlineByColor[active] === false) bannerText.textContent = `Waiting for ${nameOf(active)} to reconnect`;
+          else if (!isMyTurn)             bannerText.textContent = `${nameOf(active)}'s Turn`;
           else if (isRollPhase)           bannerText.textContent = 'Roll the dice';
           else if (turnPhase === 'robber') bannerText.textContent = 'Move the robber';
           else                            bannerText.textContent = 'Your Turn';
@@ -2106,6 +2132,7 @@
           if (!inGame) return;
 
           panel.classList.toggle('is-me', player === myColor);
+          panel.querySelector('.pc-name').textContent = nameOf(player);
           panel.classList.toggle('offline', onlineByColor[player] === false);
           panel.querySelector('.player-vp').textContent = Board.calculateVP(board, player);
           panel.querySelector('.pc-road').textContent  = Board.longestRoad(board, player);
@@ -2606,7 +2633,7 @@
         const row = document.getElementById('steal-row');
         row.innerHTML = '';
         for (const victim of victims) {
-          const name  = victim.charAt(0).toUpperCase() + victim.slice(1);
+          const name  = nameOf(victim);
           const cards = Board.handSize(board, victim);
           const btn   = document.createElement('button');
           btn.className = 'steal-btn';
@@ -2653,7 +2680,7 @@
             const name = document.createElement('span');
             name.className = 'log-name';
             name.style.color = PLAYER_INK[m[1]];
-            name.textContent = cap(m[1]);
+            name.textContent = nameOf(m[1]);
             p.appendChild(name);
           } else if (m[2]) {
             p.appendChild(document.createTextNode('rolled '));
@@ -2709,7 +2736,7 @@
 
         if (wasOpening === 'opening' && newBoard.gameState.phase === 'main') {
           const firstPlayer = newBoard.gameState.playerOrder[0];
-          const firstName   = firstPlayer.charAt(0).toUpperCase() + firstPlayer.slice(1);
+          const firstName   = nameOf(firstPlayer);
           infoBar.style.color = '#7fffb0';
           infoBar.textContent = `Opening complete! ${firstName} rolls first.`;
         }
@@ -2768,7 +2795,7 @@
         const name = document.createElement('span');
         name.className = 'log-name';
         name.style.color = PLAYER_INK[color] || '#555';
-        name.textContent = `${cap(color)}: `;
+        name.textContent = `${nameOf(color)}: `;
         p.appendChild(name);
         p.appendChild(document.createTextNode(text));
         chatMsgs.appendChild(p);

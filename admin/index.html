@@ -281,7 +281,7 @@
         const players = el('div', { className: 'players' }, r.players.map(p => {
           const chip = el('span', { className: 'pl' + (p.connected ? '' : ' off'), title: p.connected ? 'online' : 'offline' }, [
             el('span', { className: 'dot', style: `background:${COLORS[p.color]}` }),
-            `${cap(p.color)}${r.status !== 'lobby' ? ` · ${p.vp} VP · ${p.cards} cards` : ''}${p.color === r.host ? ' (host)' : ''}`,
+            `${p.name || cap(p.color)}${r.status !== 'lobby' ? ` · ${p.vp} VP · ${p.cards} cards` : ''}${p.color === r.host ? ' (host)' : ''}`,
           ]);
           chip.append(confirmButton('×', () => api(`rooms/${r.code}/kick`, { color: p.color })));
           return chip;

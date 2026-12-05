@@ -85,6 +85,7 @@ function setupAdmin({ app, io, rooms, info, Board, helpers }) {
       const status = !room.started ? 'lobby' : board.gameState.gameEnded ? 'finished' : 'playing';
       const players = Object.values(room.players).map(p => ({
         color:     p.color,
+        name:      p.name || '',
         connected: p.connected,
         vp:        board ? Board.calculateVP(board, p.color) : 0,
         cards:     board ? Board.handSize(board, p.color) : 0,
